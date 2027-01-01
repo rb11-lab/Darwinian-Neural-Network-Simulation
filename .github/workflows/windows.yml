@@ -16,49 +16,64 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install MSYS2 UCRT64 GCC and Ninja
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-cmake
+
       - name: Configure GNU headless Release
-        shell: pwsh
+        shell: msys2 {0}
         run: |
-          cmake -S . -B build-gnu-headless -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
-            -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe `
-            -DBUILD_APP=OFF `
+          cmake -S . -B build-gnu-headless -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_MAKE_PROGRAM=ninja \
+            -DBUILD_APP=OFF \
             -DBUILD_TESTING=ON
 
       - name: Build GNU headless Release
+        shell: msys2 {0}
         run: cmake --build build-gnu-headless --config Release --parallel 2
 
       - name: Run GNU CTest
+        shell: msys2 {0}
         run: ctest --test-dir build-gnu-headless -C Release --output-on-failure
 
       - name: Configure GNU graphical Release
-        shell: pwsh
+        shell: msys2 {0}
         run: |
-          cmake -S . -B build-gnu-app -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
-            -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe `
-            -DBUILD_APP=ON `
+          cmake -S . -B build-gnu-app -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_MAKE_PROGRAM=ninja \
+            -DBUILD_APP=ON \
             -DBUILD_TESTING=ON
 
       - name: Build GNU graphical Release
+        shell: msys2 {0}
         run: cmake --build build-gnu-app --config Release --parallel 2
 
       - name: Inspect GNU executable dependencies
-        shell: pwsh
+        shell: msys2 {0}
         run: |
-          $exe = Resolve-Path "build-gnu-app\darwinian_sim.exe"
-          $objdump = "C:/msys64/ucrt64/bin/objdump.exe"
-          $output = & $objdump -p $exe
-          Write-Host ($output -join "`n")
-
-          $unexpected = @($output | Where-Object {
-            $_ -match 'DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)'
-          })
-          if ($unexpected.Count -ne 0) {
-            throw "GNU runtime DLL dependency remains: $($unexpected -join ', ')"
-          }
+          dependencies="$(objdump -p build-gnu-app/darwinian_sim.exe)"
+          objdump_status=$?
+          if [ "$objdump_status" -ne 0 ]; then
+            echo "objdump failed with exit code $objdump_status"
+            exit "$objdump_status"
+          fi
+          printf '%s\n' "$dependencies"
+          if printf '%s\n' "$dependencies" | grep -E 'DLL Name: +(libgcc|libstdc\+\+|libwinpthread)' ; then
+            echo "GNU runtime DLL dependency remains"
+            exit 1
+          fi
 
   headless-test:
     runs-on: windows-latest
@@ -101,6 +116,7 @@ jobs:
 
           $exe = Resolve-Path "build-release-validation\Release\darwinian_sim.exe"
           $output = & $dumpbin /nologo /dependents $exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed with exit code $LASTEXITCODE" }
           Write-Host ($output -join "`n")
 
           $dllPattern = '(?i)\b[A-Z0-9_.-]+\.dll\b'
