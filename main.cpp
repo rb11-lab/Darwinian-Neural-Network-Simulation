@@ -2,11 +2,57 @@
 #include <sstream>
 #include <cstdint>
 #include <cmath>
+#include <exception>
+#include <iostream>
+#include <string>
 #include "raylib.h"
 #include "World.hpp"
 
-int main()
+namespace
 {
+
+int run_self_test()
+{
+    const int screenWidth = 800;
+    const int screenHeight = 600;
+    const std::uint32_t seed = 42;
+    const float dt = 1.0f / 60.0f;
+
+    InputManager config;
+    config.input_nodes = 3;
+    config.hidden_nodes = 4;
+    config.output_nodes = 2;
+
+    try
+    {
+        World world(config, seed);
+        world.init(50, 100, static_cast<float>(screenWidth),
+                   static_cast<float>(screenHeight));
+        world.step(dt);
+        world.next_generation();
+    }
+    catch (const std::exception &error)
+    {
+        std::cerr << "Self-test failed: " << error.what() << '\n';
+        return 1;
+    }
+
+    std::cout << "Self-test passed\n";
+    return 0;
+}
+
+}
+
+int main(int argc, char **argv)
+{
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::string(argv[i]) == "--self-test")
+        {
+            return run_self_test();
+        }
+    }
+
     const int screenWidth = 800;
     const int screenHeight = 600;
 
@@ -14,6 +60,11 @@ int main()
     int simulation_speed = 1;
 
     InitWindow(screenWidth, screenHeight, "Darwinian Neural Network Simulation");
+    if (!IsWindowReady())
+    {
+        std::cerr << "Failed to initialize the Raylib graphics window\n";
+        return 2;
+    }
     SetTargetFPS(60);
 
     InputManager config;

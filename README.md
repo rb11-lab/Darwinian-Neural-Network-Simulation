@@ -48,6 +48,14 @@ ctest --test-dir build-headless -C Release --output-on-failure
 
 Press `SPACE` in the application to change the simulation speed.
 
+The packaged executable has a lightweight headless check:
+
+```powershell
+.\bin\darwinian_sim.exe --self-test
+```
+
+It initializes and updates the simulation without creating a graphics window.
+
 To create a portable Windows ZIP:
 
 ```powershell
