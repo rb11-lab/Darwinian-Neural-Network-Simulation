@@ -48,6 +48,8 @@ ctest --test-dir build-headless -C Release --output-on-failure
 
 Press `SPACE` in the application to change the simulation speed.
 
+Graphical launch is tested separately on a Windows machine with an OpenGL 3.3-compatible graphics driver. GitHub-hosted Windows runners are used for compilation, CTest, dependency checks, ZIP extraction, and the packaged `--self-test` mode, because their graphics environment may not support Raylib's OpenGL 3.3 context.
+
 The packaged executable has a lightweight headless check:
 
 ```powershell

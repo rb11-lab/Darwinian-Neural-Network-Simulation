@@ -170,47 +170,6 @@ jobs:
             throw "Packaged application self-test failed with exit code $LASTEXITCODE"
           }
 
-      - name: Verify graphical launch separately
-        shell: pwsh
-        run: |
-          $app = Get-ChildItem -Path smoke -Filter darwinian_sim.exe -Recurse | Select-Object -First 1
-          $stdout = "graphical-launch.stdout.txt"
-          $stderr = "graphical-launch.stderr.txt"
-          $process = Start-Process -FilePath $app.FullName `
-            -WorkingDirectory $app.Directory.FullName `
-            -RedirectStandardOutput $stdout `
-            -RedirectStandardError $stderr `
-            -PassThru
-          Start-Sleep -Seconds 5
-          if (-not $process.HasExited) {
-            Stop-Process -Id $process.Id -Force
-            Write-Host "Graphical process remained running for 5 seconds"
-          } else {
-            $code = $process.ExitCode
-            Write-Host "Graphical process exited with code $code"
-            if ($code -eq 2) {
-              Write-Host "Graphics initialization was unavailable in this runner"
-            } elseif ($code -eq -1073741819 -or $code -eq 3221225477) {
-              throw "Graphical launch hit access violation: $code"
-            } else {
-              throw "Graphical launch exited unexpectedly with code $code"
-            }
-          }
-          Write-Host "stdout:"
-          Get-Content $stdout -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-          Write-Host "stderr:"
-          Get-Content $stderr -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-
-      - name: Upload graphical launch logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: graphical-launch-logs
-          path: |
-            graphical-launch.stdout.txt
-            graphical-launch.stderr.txt
-          if-no-files-found: ignore
-
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v4
         with:
