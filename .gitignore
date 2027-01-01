@@ -1,7 +1,30 @@
-build/
-bin/
-.vs/
-out/
+# CMake build and generated output
+/build/
+/build*/
+/CMakeFiles/
+/CMakeCache.txt
+/DartConfiguration.tcl
+/CPackConfig.cmake
+/CPackSourceConfig.cmake
+/CPack/
+/_CPack_Packages/
+/package-validation*/
+/bin/
+/out/
+/install/
+/.vs/
+*.zip
+
+# Compiled files
 *.exe
 *.obj
 *.o
+*.pdb
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.dir/
+
+# Reproduction output is intentionally retained
+!experiments/results/
+!experiments/results/*.csv

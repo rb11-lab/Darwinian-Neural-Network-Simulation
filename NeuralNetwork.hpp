@@ -1,7 +1,7 @@
 #pragma once
-#include <iostream>
 #include <vector>
 #include <cmath>
+#include <stdexcept>
 #include "Genome.hpp"
 
 struct InputManager // Stores the network configuration
@@ -23,19 +23,28 @@ class NeuralNetwork
 
 public:
     NeuralNetwork(const InputManager& config, const Genome& g)
-        : input(config), genome(g) {}
+        : input(config), genome(g)
+    {
+        if (input.input_nodes == 0 || input.hidden_nodes == 0 || input.output_nodes == 0)
+        {
+            throw std::invalid_argument("Neural network neuron counts must be greater than zero");
+        }
+
+        if (genome.weights.size() != input.get_required_weights_count())
+        {
+            throw std::invalid_argument("Genome weight count does not match the neural network architecture");
+        }
+    }
 
     const Genome& get_genome() const { return genome; }
 
     std::vector<float> feed_forwards(const std::vector<float>& inputs) {
         if (inputs.size() != input.input_nodes) {
-            std::cerr << "[ERROR]";
-            return {};
+            throw std::invalid_argument("Input count does not match the neural network architecture");
         }
 
         if (genome.weights.size() != input.get_required_weights_count()) {
-            std::cerr << "[ERROR]";
-            return {};
+            throw std::invalid_argument("Genome weight count does not match the neural network architecture");
         }
 
         size_t weight_idx = 0;

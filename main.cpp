@@ -1,11 +1,12 @@
-#include <iostream>
-#include <string>
 #include <iomanip>
 #include <sstream>
+#include <cstdint>
+#include <cmath>
 #include "raylib.h"
 #include "World.hpp"
 
-int main() {
+int main()
+{
     const int screenWidth = 800;
     const int screenHeight = 600;
 
@@ -20,61 +21,81 @@ int main() {
     config.hidden_nodes = 4;
     config.output_nodes = 2;
 
-    World world(config);
+    const std::uint32_t seed = 42;
+
+    World world(config, seed);
     world.init(50, 100, static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 
     int current_gen = 1;
     int step_counter = 0;
-    const int steps_per_generation = 600;
-    const float dt = 0.016f;
+    const int steps_per_generation = 3600;
+    const float dt = 1.0f / 60.0f;
+    double accumulator = 0.0;
+    const int maxStepsPerFrame = 100;
 
-    while (!WindowShouldClose()) {
-        world.step(dt);
-        step_counter++;
-
-        if (step_counter >= steps_per_generation) {
-            world.next_generation();
-            step_counter = 0;
-            current_gen++;
-        }
-
+    while (!WindowShouldClose())
+    {
         // Toggle simulation speed with SPACE (1x -> 10x -> 50x -> 1x)
-        if (IsKeyPressed(KEY_SPACE)) {
-            if (simulation_speed == 1) simulation_speed = 10;
-            else if (simulation_speed == 10) simulation_speed = 50;
-            else simulation_speed = 1;
+        if (IsKeyPressed(KEY_SPACE))
+        {
+            if (simulation_speed == 1)
+                simulation_speed = 10;
+            else if (simulation_speed == 10)
+                simulation_speed = 50;
+            else
+                simulation_speed = 1;
         }
 
+        float frameTime = GetFrameTime();
+        if (frameTime > 0.25)
+            frameTime = 0.25;
+        accumulator += frameTime * simulation_speed;
+
+        int stepsThisFrame = 0;
         // Run the simulation logic several times per frame
-        for (int sub_step = 0; sub_step < simulation_speed; ++sub_step) {
+        while (accumulator >= dt && stepsThisFrame < maxStepsPerFrame)
+        {
             world.step(dt);
+            stepsThisFrame++;
             step_counter++;
 
-            if (step_counter >= steps_per_generation) {
+            if (step_counter >= steps_per_generation)
+            {
                 world.next_generation();
                 step_counter = 0;
                 current_gen++;
             }
+
+            accumulator -= dt;
+        }
+
+        if (accumulator >= dt)
+        {
+            accumulator = std::fmod(accumulator, dt);
         }
 
         BeginDrawing();
         ClearBackground(RAYWHITE);
 
         // 1. Draw food
-        for (const auto& food : world.get_foods()) {
-            if (!food.is_eaten) {
-                DrawCircleV({ food.pos.x, food.pos.y }, food.col_r, GREEN);
+        for (const auto &food : world.get_foods())
+        {
+            if (!food.is_eaten)
+            {
+                DrawCircleV({food.pos.x, food.pos.y}, food.col_r, GREEN);
             }
         }
 
         // 2. Draw agents (elite = gold, regular = red)
-        const auto& agents = world.get_agents();
+        const auto &agents = world.get_agents();
         size_t elite_limit = world.get_elite_count();
 
-        for (size_t i = 0; i < agents.size(); ++i) {
-            const auto& agent = agents[i];
-            if (agent.is_alive_value()) {
-                Vector2 pos = { agent.pos_value().x, agent.pos_value().y };
+        for (size_t i = 0; i < agents.size(); ++i)
+        {
+            const auto &agent = agents[i];
+            if (agent.is_alive_value())
+            {
+                Vector2 pos = {agent.pos_value().x, agent.pos_value().y};
 
                 // Elite agents are highlighted in gold
                 Color agent_color = (i < elite_limit) ? GOLD : RED;
@@ -82,9 +103,9 @@ int main() {
                 DrawCircleV(pos, agent.radius_value(), agent_color);
 
                 // Direction the agent is facing
-                float dir_x = pos.x + std::cos(agent.get_turn_degree()) * 12.0f;
-                float dir_y = pos.y + std::sin(agent.get_turn_degree()) * 12.0f;
-                DrawLineV(pos, { dir_x, dir_y }, BLACK);
+                float dir_x = pos.x + std::cos(agent.get_heading()) * 12.0f;
+                float dir_y = pos.y + std::sin(agent.get_heading()) * 12.0f;
+                DrawLineV(pos, {dir_x, dir_y}, BLACK);
             }
         }
 
@@ -103,6 +124,8 @@ int main() {
 
         // Show current speed in the HUD
         DrawText(("Speed: " + std::to_string(simulation_speed) + "x (Press SPACE)").c_str(), 20, 130, 16, PURPLE);
+
+        DrawText(("Seed: " + std::to_string(seed)).c_str(), 20, 150, 16, DARKGRAY);
 
         // Color legend
         DrawCircle(20, 112, 4, GOLD);

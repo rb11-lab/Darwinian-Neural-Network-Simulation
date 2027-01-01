@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "windows-ninja-app",
+      "displayName": "Windows x64 graphical app",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-ninja-app",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_APP": "ON",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "windows-ninja-headless",
+      "displayName": "Windows x64 headless tests",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-ninja-headless",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_APP": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-ninja-app",
+      "configurePreset": "windows-ninja-app",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-ninja-headless",
+      "configurePreset": "windows-ninja-headless",
+      "configuration": "Release"
+    }
+  ]
+}

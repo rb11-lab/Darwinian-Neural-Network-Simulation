@@ -1,0 +1,173 @@
+name: Windows CI and Release
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  gnu-ninja-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure GNU headless Release
+        shell: pwsh
+        run: |
+          cmake -S . -B build-gnu-headless -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
+            -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe `
+            -DBUILD_APP=OFF `
+            -DBUILD_TESTING=ON
+
+      - name: Build GNU headless Release
+        run: cmake --build build-gnu-headless --config Release --parallel 2
+
+      - name: Run GNU CTest
+        run: ctest --test-dir build-gnu-headless -C Release --output-on-failure
+
+      - name: Configure GNU graphical Release
+        shell: pwsh
+        run: |
+          cmake -S . -B build-gnu-app -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
+            -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe `
+            -DBUILD_APP=ON `
+            -DBUILD_TESTING=ON
+
+      - name: Build GNU graphical Release
+        run: cmake --build build-gnu-app --config Release --parallel 2
+
+      - name: Inspect GNU executable dependencies
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "build-gnu-app\darwinian_sim.exe"
+          $objdump = "C:/msys64/ucrt64/bin/objdump.exe"
+          $output = & $objdump -p $exe
+          Write-Host ($output -join "`n")
+
+          $unexpected = @($output | Where-Object {
+            $_ -match 'DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)'
+          })
+          if ($unexpected.Count -ne 0) {
+            throw "GNU runtime DLL dependency remains: $($unexpected -join ', ')"
+          }
+
+  headless-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure headless Release
+        run: cmake -S . -B build-headless-validation -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_APP=OFF -DBUILD_TESTING=ON
+
+      - name: Build headless Release
+        run: cmake --build build-headless-validation --config Release --parallel 2
+
+      - name: Run CTest
+        run: ctest --test-dir build-headless-validation -C Release --output-on-failure
+
+      - name: Build experiment
+        run: cmake --build build-headless-validation --config Release --target evolution_experiment
+
+  build-test-package:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure graphical Release
+        run: cmake -S . -B build-release-validation -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_APP=ON -DBUILD_TESTING=ON
+
+      - name: Build graphical Release
+        run: cmake --build build-release-validation --config Release --parallel 2
+
+      - name: Run tests
+        run: ctest --test-dir build-release-validation -C Release --output-on-failure
+
+      - name: Inspect executable dependencies
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin was not found" }
+
+          $exe = Resolve-Path "build-release-validation\Release\darwinian_sim.exe"
+          $output = & $dumpbin /nologo /dependents $exe
+          Write-Host ($output -join "`n")
+
+          $dllPattern = '(?i)\b[A-Z0-9_.-]+\.dll\b'
+          $directDlls = [regex]::Matches(($output -join "`n"), $dllPattern) | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique
+          $systemDlls = @(
+            "advapi32.dll", "bcrypt.dll", "gdi32.dll", "imm32.dll",
+            "kernel32.dll", "ole32.dll", "opengl32.dll", "setupapi.dll",
+            "shell32.dll", "user32.dll", "version.dll", "winmm.dll"
+          )
+          $unexpected = @($directDlls | Where-Object { $systemDlls -notcontains $_ })
+          if ($unexpected.Count -ne 0) {
+            throw "Unexpected direct DLL dependencies: $($unexpected -join ', ')"
+          }
+
+      - name: Create portable ZIP
+        run: cmake --build build-release-validation --config Release --target portable_zip
+
+      - name: Validate package contents
+        shell: pwsh
+        run: |
+          $zip = "Darwinian-Neural-Network-Simulation-windows-x64.zip"
+          if (-not (Test-Path $zip)) { throw "Portable ZIP was not created" }
+
+          New-Item -ItemType Directory -Path smoke -Force | Out-Null
+          Expand-Archive -Path $zip -DestinationPath smoke -Force
+
+          $files = Get-ChildItem -Path smoke -Recurse -File
+          $unexpectedDll = @($files | Where-Object { $_.Extension -ieq ".dll" })
+          if ($unexpectedDll.Count -ne 0) {
+            throw "The package contains DLL dependencies that should be statically linked or removed"
+          }
+
+          $exe = Get-ChildItem -Path smoke -Filter darwinian_sim.exe -Recurse
+          if ($exe.Count -ne 1) { throw "Package must contain exactly one darwinian_sim.exe" }
+
+          $license = Get-ChildItem -Path smoke -Filter LICENSE.txt -Recurse
+          if ($license.Count -ne 1) { throw "Raylib LICENSE.txt is missing from the package" }
+
+          $allowedNames = @("darwinian_sim.exe", "LICENSE.txt")
+          $unexpected = @($files | Where-Object { $allowedNames -notcontains $_.Name })
+          if ($unexpected.Count -ne 0) {
+            throw "Package contains unexpected files: " + (($unexpected | ForEach-Object { $_.FullName }) -join ", ")
+          }
+
+      - name: Verify packaged application
+        shell: pwsh
+        run: |
+          $app = Get-ChildItem -Path smoke -Filter darwinian_sim.exe -Recurse | Select-Object -First 1
+          $process = Start-Process -FilePath $app.FullName -WorkingDirectory $app.Directory.FullName -PassThru
+          Start-Sleep -Seconds 5
+          if (-not $process.HasExited) {
+            Stop-Process -Id $process.Id -Force
+            Write-Host "Application started and remained running for 5 seconds"
+          } else {
+            throw "Application exited during launch test with code $($process.ExitCode)"
+          }
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Darwinian-Neural-Network-Simulation-windows-x64
+          path: Darwinian-Neural-Network-Simulation-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: v0.2.0
+          files: Darwinian-Neural-Network-Simulation-windows-x64.zip
